@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx","./src/data/fallbackschedule.ts","./src/services/busesservice.ts","./src/types/buses.ts","./api/buses.ts","./api/_lib/cotral.ts"],"version":"5.8.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/data/fallbackschedule.ts","./src/data/officialschedule.ts","./src/services/busesservice.ts","./src/types/buses.ts","./api/buses.ts","./api/ride.ts","./api/_lib/cotral.ts"],"version":"5.8.3"}

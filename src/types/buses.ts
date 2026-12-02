@@ -34,6 +34,7 @@ export type BusStatus = 'on-time' | 'delayed' | 'scheduled' | 'unknown';
 
 export interface BusDeparture {
   id: string;
+  rideId: string;
   busNumber: string | null;
   destination: string;
   destinationCode: string | null;
@@ -50,6 +51,23 @@ export interface BusDeparture {
   isLive: boolean;
   isDirectRoute: boolean;
   originPalina: string;
+}
+
+export interface RideStop {
+  name: string;
+  palinaCode: string | null;
+  scheduledTime: string;
+  statusText: string;
+  passed: boolean;
+}
+
+export interface RideTimelineResponse {
+  rideId: string;
+  busNumber: string | null;
+  routeLabel: string;
+  lastPassedStop: RideStop | null;
+  nextStop: RideStop | null;
+  stops: RideStop[];
 }
 
 export interface BusesResponse {

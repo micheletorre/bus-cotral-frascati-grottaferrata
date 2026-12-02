@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { fetchLiveBuses, parseRouteParams } from './api/_lib/cotral';
+import { fetchLiveBuses, fetchRideTimeline, parseRouteParams } from './api/_lib/cotral';
 
 function localBusesApiPlugin(): Plugin {
   return {
@@ -26,6 +26,33 @@ function localBusesApiPlugin(): Plugin {
               error: 'LIVE_UNAVAILABLE',
               message:
                 error instanceof Error ? error.message : 'Upstream error',
+            })
+          );
+        }
+      });
+
+      server.middlewares.use('/api/ride', async (req, res) => {
+        const url = new URL(req.url ?? '', 'http://localhost');
+        const id = (url.searchParams.get('id') ?? '').trim();
+        const isLive = url.searchParams.get('isLive') !== 'false';
+
+        res.setHeader('Content-Type', 'application/json');
+        if (!id || !/^\d+$/.test(id)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: 'INVALID_RIDE_ID' }));
+          return;
+        }
+        try {
+          const payload = await fetchRideTimeline(id, isLive);
+          res.statusCode = 200;
+          res.end(JSON.stringify(payload));
+        } catch (error) {
+          res.statusCode = 502;
+          res.end(
+            JSON.stringify({
+              error: 'RIDE_UNAVAILABLE',
+              message:
+                error instanceof Error ? error.message : 'Upstream ride error',
             })
           );
         }

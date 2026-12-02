@@ -1,5 +1,10 @@
 import { buildFallbackSchedule } from '../data/fallbackSchedule';
-import { STOPS, type BusesResponse, type StopId } from '../types/buses';
+import {
+  STOPS,
+  type BusesResponse,
+  type RideTimelineResponse,
+  type StopId,
+} from '../types/buses';
 
 const CACHE_PREFIX = 'cotral_fg_cache_v1_';
 const MAX_CACHE_AGE_MS = 30 * 60 * 1000;
@@ -60,7 +65,21 @@ export async function loadBuses(from: StopId, to: StopId): Promise<BusesResponse
       fetchedAt: new Date().toISOString(),
       buses: buildFallbackSchedule(from, to),
       notice:
-        'Dati live Cotral non raggiungibili. Mostrati orari indicativi offline: usa il link diretto Cotral per conferma.',
+        'Dati live Cotral non raggiungibili. Mostrati orari ufficiali offline: usa il link diretto Cotral per conferma.',
     };
   }
+}
+
+export async function loadRideTimeline(
+  rideId: string,
+  isLive: boolean
+): Promise<RideTimelineResponse> {
+  const res = await fetch(
+    `/api/ride?id=${encodeURIComponent(rideId)}&isLive=${isLive ? 'true' : 'false'}`,
+    { cache: 'no-store' }
+  );
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as RideTimelineResponse;
 }

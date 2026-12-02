@@ -1,5 +1,12 @@
 import https from 'node:https';
-import type { BusDeparture, BusesResponse, BusStatus, StopId } from '../../src/types/buses.js';
+import type {
+  BusDeparture,
+  BusesResponse,
+  BusStatus,
+  RideStop,
+  RideTimelineResponse,
+  StopId,
+} from '../../src/types/buses.js';
 
 const COTRAL_BASE_URL = 'https://cotralspa.it/bus-in-tempo-reale/';
 const ROME_TZ = 'Europe/Rome';
@@ -212,15 +219,11 @@ function fetchWithHttpsFallback(url: string, headers: Record<string, string>): P
   });
 }
 
-async function fetchPalinaHtml(palinaCode: string, palinaName: string): Promise<string> {
-  const url = `${COTRAL_BASE_URL}?codicePalina=${encodeURIComponent(
-    palinaCode
-  )}&nomePalina=${encodeURIComponent(palinaName)}`;
-
+async function fetchUrlText(url: string, accept: string): Promise<string> {
   const headers: Record<string, string> = {
     'User-Agent':
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    Accept: accept,
     'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
   };
 
@@ -250,6 +253,13 @@ async function fetchPalinaHtml(palinaCode: string, palinaName: string): Promise<
   }
 }
 
+async function fetchPalinaHtml(palinaCode: string, palinaName: string): Promise<string> {
+  const url = `${COTRAL_BASE_URL}?codicePalina=${encodeURIComponent(
+    palinaCode
+  )}&nomePalina=${encodeURIComponent(palinaName)}`;
+  return fetchUrlText(url, 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
+}
+
 function classifyStatus(card: RawCotralCard): BusStatus {
   if (card.delayMinutes !== null) {
     return card.delayMinutes > 1 ? 'delayed' : 'on-time';
@@ -269,7 +279,9 @@ function isLikelyViaGrottaferrataTulliano(card: RawCotralCard): boolean {
     d.includes('MARINO') ||
     d.includes('CASTEL GANDOLFO') ||
     d.includes('GENZANO') ||
-    d.includes('ARICCIA')
+    d.includes('ARICCIA') ||
+    d.includes('POMEZIA') ||
+    d.includes('TORVAIANICA')
   );
 }
 
@@ -311,6 +323,7 @@ export async function fetchLiveBuses(from: StopId, to: StopId): Promise<BusesRes
 
       return {
         id: `${card.stopId}-${idx}`,
+        rideId: card.stopId,
         busNumber: card.busNumber,
         destination: card.destination,
         destinationCode: card.destinationCode,
@@ -353,6 +366,7 @@ export async function fetchLiveBuses(from: StopId, to: StopId): Promise<BusesRes
 
     return {
       id: `${card.stopId}-${idx}`,
+      rideId: card.stopId,
       busNumber: card.busNumber,
       destination: card.destination,
       destinationCode: card.destinationCode,
@@ -380,5 +394,73 @@ export async function fetchLiveBuses(from: StopId, to: StopId): Promise<BusesRes
     cotralUrl,
     fetchedAt,
     buses,
+  };
+}
+
+export async function fetchRideTimeline(
+  rideId: string,
+  isLive = true
+): Promise<RideTimelineResponse> {
+  const url = `https://cotralspa.it/wp-json/cotral/v1/get-bus-ride?id=${encodeURIComponent(
+    rideId
+  )}&isLive=${isLive ? 'true' : 'false'}`;
+
+  const rawJson = await fetchUrlText(url, 'application/json');
+  const parsed = JSON.parse(rawJson) as {
+    status?: number;
+    busNumber?: string;
+    busDepartureArrive?: string;
+    response?: string;
+  };
+
+  const html = parsed.response ?? '';
+  const stops: RideStop[] = [];
+  const blocks = html.split('<div class="relative flex flex-row items-center gap-11">');
+
+  for (let i = 1; i < blocks.length; i++) {
+    const chunk = blocks[i];
+    const h4Match = chunk.match(/<h4[^>]*>([\s\S]*?)<\/h4>/i);
+    if (!h4Match) continue;
+
+    const h4Inner = h4Match[1];
+    const statusMatch = h4Inner.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    const statusText = statusMatch ? stripTags(statusMatch[1]) : '';
+
+    const stopLabelRaw = stripTags(h4Inner.replace(/<p[^>]*>[\s\S]*?<\/p>/gi, ''));
+    const palinaMatch = stopLabelRaw.match(/\((f\d+)\)\s*$/i);
+    const palinaCode = palinaMatch ? palinaMatch[1].toLowerCase() : null;
+    const name = stopLabelRaw.replace(/\s*\(f\d+\)\s*$/i, '').trim();
+
+    const schedMatch = chunk.match(/<p[^>]*text-primary-blue-dark-70[^>]*>\s*(\d{1,2}:\d{2})\s*<\/p>/i);
+    const scheduledTime = schedMatch ? schedMatch[1].padStart(5, '0') : '';
+
+    const passed =
+      chunk.includes('bg-primary-blue-light') ||
+      /arrivato\s+alle/i.test(statusText);
+
+    stops.push({
+      name,
+      palinaCode,
+      scheduledTime,
+      statusText: statusText || (passed ? 'Transitato' : 'Previsto'),
+      passed,
+    });
+  }
+
+  let lastPassedStop: RideStop | null = null;
+  for (const s of stops) {
+    if (s.passed) lastPassedStop = s;
+  }
+  const nextStop = stops.find((s) => !s.passed) ?? null;
+
+  const busNumMatch = (parsed.busNumber ?? '').match(/(\d+)/);
+
+  return {
+    rideId,
+    busNumber: busNumMatch ? busNumMatch[1] : null,
+    routeLabel: stripTags((parsed.busDepartureArrive ?? '').replace(/<br\s*\/?>/gi, ' → ')),
+    lastPassedStop,
+    nextStop,
+    stops,
   };
 }
